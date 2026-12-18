@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Beehive — Interactive 3D Assembly</title>
+<style>
+  :root{
+    --ink:#f4f7fb; --muted:#aab4c2; --gold:#ffe6a3; --panel:rgba(17,22,29,.82);
+    --line:rgba(255,230,163,.55);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#20252d;color:var(--ink);
+    font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif;}
+  #app{position:relative;width:100vw;height:100vh;background:
+    radial-gradient(1100px 720px at 50% 38%,#3a414c 0%,#2a3039 46%,#1b2028 100%);}
+  #canvas-wrap{position:absolute;inset:0}
+  #canvas-wrap canvas{display:block;width:100%;height:100%;outline:none}
+  #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .label{position:absolute;left:-9999px;top:-9999px;transform:translate(-50%,-50%);
+    max-width:310px;padding:8px 11px;border-radius:9px;
+    background:rgba(12,16,22,.90);border:1px solid var(--line);
+    box-shadow:0 8px 26px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.04);
+    color:#fff7dd;text-align:left;line-height:1.25;opacity:0;
+    transition:opacity .12s linear;will-change:left,top,opacity;
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .label b{display:block;font-size:12.5px;letter-spacing:.2px;color:#fff9e7}
+  .label span{display:block;margin-top:2px;font-size:11px;color:#cfd7e3;white-space:normal}
+  .label::after{content:"";position:absolute;left:50%;bottom:-7px;width:1px;height:7px;
+    background:var(--line);opacity:.75}
+
+  #topbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    padding:9px 15px;border-radius:999px;background:var(--panel);border:1px solid rgba(255,255,255,.09);
+    box-shadow:0 8px 30px rgba(0,0,0,.35);white-space:nowrap;z-index:5}
+  #topbar strong{font-size:13px;letter-spacing:.35px}
+  #topbar small{margin-left:10px;color:var(--muted);font-size:11px}
+
+  #ui{position:absolute;left:16px;right:16px;bottom:16px;z-index:6;
+    display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+    padding:10px 12px;border-radius:13px;background:var(--panel);
+    border:1px solid rgba(255,255,255,.09);box-shadow:0 10px 34px rgba(0,0,0,.4);
+    backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+  button,select{appearance:none;border:1px solid rgba(255,255,255,.14);background:#26303c;color:#eef3f9;
+    border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.15s ease}
+  button:hover,select:hover{background:#334050;border-color:rgba(255,230,163,.45)}
+  button.primary{background:#c9a24a;border-color:#e8c87b;color:#15181d;font-weight:700}
+  button.primary:hover{background:#e0bc69}
+  button.active{background:#3a5f7a;border-color:#8fd3ff;color:#f2faff}
+  #scrub{flex:1 1 220px;min-width:160px;accent-color:#e2c06d}
+  #time{min-width:92px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+  #hint{color:var(--muted);font-size:11px;margin-left:4px}
+  .ctrl{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}
+  #themeSlider{width:110px;accent-color:#e2c06d}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(20,24,30,.88);z-index:20;color:#e8eef6;font-size:14px;letter-spacing:.3px}
+  #loading.hidden{display:none}
+  #err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(30,18,18,.94);z-index:30;color:#ffd7d7;padding:40px;text-align:center}
+  @media(max-width:720px){
+    #topbar small{display:none}
+    #hint{display:none}
+    #ui{left:8px;right:8px;bottom:8px;gap:6px;padding:8px}
+    .label{max-width:230px}
+    .label b{font-size:11px}.label span{font-size:10px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-wrap"></div>
+  <div id="labels"></div>
+  <div id="topbar"><strong>BEEHIVE · INTERACTIVE 3D</strong><small>drag to orbit · wheel to zoom · right-drag to pan</small></div>
+  <div id="ui">
+    <button id="btnPlay" class="primary">Play</button>
+    <button id="btnAssembled">Assembled</button>
+    <button id="btnExploded">Exploded</button>
+    <button id="btnDims">Dimensions: auto</button>
+    <button id="btnPan">Pan: off</button>
+    <input id="scrub" type="range" min="0" max="19" step="0.01" value="0">
+    <span id="time">0.0s / 19.0s</span>
+    <select id="speed" title="Playback speed">
+      <option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option>
+    </select>
+    <label class="ctrl" title="Background theme">Theme
+      <input id="themeSlider" type="range" min="0" max="100" value="0">
+    </label>
+    <button id="btnView">Reset view</button>
+    <span id="hint">Shortcuts: Space play/pause, A assembled, E exploded, D dimensions, P pan. Left-drag orbits model center.</span>
+  </div>
+  <div id="loading">Loading high-quality interactive model…</div>
+  <div id="err"></div>
+</div>
+
+<script>/*__THREE__*/</script>
+<script>/*__ORBIT__*/</script>
+<script>/*__GLTFLOADER__*/</script>
+<script>
+(function(){
+  "use strict";
+  window.addEventListener('error', function(ev){
+    var box=document.getElementById('err'); var ld=document.getElementById('loading');
+    if(ld) ld.classList.add('hidden');
+    if(box){ box.style.display='flex'; box.textContent='Viewer error: ' + (ev && ev.message ? ev.message : String(ev)) + (ev && ev.filename ? ' ('+ev.filename+':'+ev.lineno+')' : ''); }
+  });
+  window.addEventListener('unhandledrejection', function(ev){
+    var box=document.getElementById('err'); var ld=document.getElementById('loading');
+    if(ld) ld.classList.add('hidden');
+    var msg = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : String(ev);
+    if(box){ box.style.display='flex'; box.textContent='Viewer error: ' + msg; }
+  });
+  const GLB_DATA = "__GLB_DATA__";
+
+  const wrap = document.getElementById('canvas-wrap');
+  const labelsRoot = document.getElementById('labels');
+  const loading = document.getElementById('loading');
+  const errBox = document.getElementById('err');
+  const scrub = document.getElementById('scrub');
+  const timeEl = document.getElementById('time');
+  const btnPlay = document.getElementById('btnPlay');
+  const speed = document.getElementById('speed');
+
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+  wrap.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, window.innerWidth/window.innerHeight, 0.01, 100);
+  const DEFAULT_CAM = new THREE.Vector3(2.35, -2.85, 1.35);
+  let defaultTarget = new THREE.Vector3(0, 0, 0.46);
+  camera.position.copy(DEFAULT_CAM);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.copy(defaultTarget);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.075;
+  controls.minDistance = 0.9;
+  controls.maxDistance = 9;
+  controls.maxPolarAngle = Math.PI * 0.93;
+  controls.enablePan = true;
+  controls.screenSpacePanning = true;
+  controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  controls.update();
+
+  function applyTheme(v){
+    const t = Math.min(100, Math.max(0, Number(v))) / 100;
+    const lerp = (a,b)=>Math.round(a + (b-a)*t);
+    const mix = (a,b)=>`rgb(${lerp(a[0],b[0])},${lerp(a[1],b[1])},${lerp(a[2],b[2])})`;
+    const dark = [[58,65,76],[42,48,57],[27,32,40]];
+    const light = [[245,247,250],[220,226,232],[186,195,205]];
+    const app = document.getElementById('app');
+    app.style.background = `radial-gradient(1100px 720px at 50% 38%, ${mix(dark[0],light[0])} 0%, ${mix(dark[1],light[1])} 46%, ${mix(dark[2],light[2])} 100%)`;
+    const top = document.getElementById('topbar');
+    const ui = document.getElementById('ui');
+    const panelBg = t > 0.55 ? 'rgba(245,248,252,.84)' : 'rgba(17,22,29,.82)';
+    const panelFg = t > 0.55 ? '#1e2732' : '#f4f7fb';
+    top.style.background = panelBg; top.style.color = panelFg;
+    ui.style.background = panelBg; ui.style.color = panelFg;
+    document.getElementById('hint').style.color = t > 0.55 ? '#4b5a6b' : '#aab4c2';
+    document.getElementById('time').style.color = t > 0.55 ? '#4b5a6b' : '#aab4c2';
+  }
+  const themeSlider = document.getElementById('themeSlider');
+  themeSlider.addEventListener('input', e => applyTheme(e.target.value));
+  applyTheme(themeSlider.value);
+
+  scene.add(new THREE.HemisphereLight(0xe8f1ff, 0x242932, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 1.55);
+  key.position.set(2.6, 3.8, 3.2); scene.add(key);
+  const fill = new THREE.DirectionalLight(0x9fc8ff, 0.75);
+  fill.position.set(-3.2, 2.0, -2.4); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffe2a8, 0.55);
+  rim.position.set(0.8, 1.4, -3.6); scene.add(rim);
+
+  // Blender (X,Y,Z) -> glTF/Three (X,Z,-Y)
+  const B = (x,y,z) => new THREE.Vector3(x, z, -y);
+
+  const LABELS = [
+    {html:'<b>Telescoping metal roof</b><span>540 × 448 × 40 mm · galvanized cap</span>', p:B(0,0,1.11), ox:0, oy:-44},
+    {html:'<b>Inner cover (ventilated)</b><span>504.825 × 412.75 × 25 mm · removable</span>', p:B(0,0,0.95), ox:155, oy:-14},
+    {html:'<b>Upper brood box</b><span>504.825 × 412.75 × 244.475 mm</span>', p:B(0,0,0.72), ox:-165, oy:-6},
+    {html:'<b>Queen excluder</b><span>504.825 × 412.75 mm · 12 mm grid frame</span>', p:B(0,0,0.50), ox:158, oy:4},
+    {html:'<b>Lower brood box</b><span>Wall 19.05 mm · cavity 466.725 × 374.65 mm</span>', p:B(0,0,0.26), ox:-170, oy:12},
+    {html:'<b>Bottom board + solid ramp block</b><span>558.8 × 412.75 mm base · 90 × 412.75 × 19 mm full-height wedge ramp</span>', p:B(-0.285,0,0.02), ox:0, oy:66},
+    {html:'<b>Upper frames ×10</b><span>482.6 mm continuous top bar · 3 steel wires · no wax</span>', p:B(0.62,0,0.62), ox:138, oy:-22},
+    {html:'<b>Lower frames ×10</b><span>231.775 mm high · 35 mm c/c · wax sheet + 3 wires</span>', p:B(-0.62,0,0.32), ox:-150, oy:-22},
+    {html:'<b>Bee space</b><span>7 mm design clearance</span>', p:B(-0.25,-0.206,0.27), ox:-128, oy:48}
+  ];
+  const labelEls = LABELS.map(d=>{
+    const el = document.createElement('div');
+    el.className = 'label';
+    el.innerHTML = d.html;
+    labelsRoot.appendChild(el);
+    return {el:el, pos:d.p, ox:d.ox, oy:d.oy};
+  });
+
+  function b64ToBuffer(b64){
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+  function smoothstep(a,b,x){
+    const t = Math.min(1, Math.max(0, (x-a)/(b-a)));
+    return t*t*(3-2*t);
+  }
+  // labels appear slowly only inside the exploded hold, then fade away
+  const FADE_IN_A=10.65, FADE_IN_B=11.35, FADE_OUT_A=12.15, FADE_OUT_B=12.70;
+  let dimsMode = 'auto'; // auto | on | off
+  function labelOpacity(t){
+    if(dimsMode === 'on') return 1;
+    if(dimsMode === 'off') return 0;
+    return smoothstep(FADE_IN_A,FADE_IN_B,t) * (1-smoothstep(FADE_OUT_A,FADE_OUT_B,t));
+  }
+
+  let model=null, mixer=null, actions=[], duration=19, paused=true;
+  const proj = new THREE.Vector3();
+
+  function setTime(t){
+    if(!mixer) return;
+    t = Math.min(Math.max(0,t), duration);
+    mixer.setTime(t);
+    // ensure pose updates in realtime even when paused
+    mixer.update(0);
+    scrub.value = String(t);
+  }
+  function setPlay(v){
+    for(const a of actions) a.paused = v;
+    paused = v;
+    btnPlay.textContent = v ? '▶ Play' : '❚❚ Pause';
+  }
+  function setView(camPos, target){
+    camera.position.copy(camPos);
+    controls.target.copy(target);
+    controls.update();
+  }
+
+  const loader = new THREE.GLTFLoader();
+  try {
+  loader.parse(b64ToBuffer(GLB_DATA), '', function(gltf){
+    model = gltf.scene;
+    scene.add(model);
+
+    // center orbit on the actual model center
+    const box = new THREE.Box3().setFromObject(model);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    if(isFinite(center.x) && isFinite(center.y) && isFinite(center.z)){
+      defaultTarget.copy(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+      const dist = maxDim * 2.2;
+      DEFAULT_CAM.set(center.x + dist*0.55, center.y + dist*0.35, center.z + dist*0.72);
+      camera.position.copy(DEFAULT_CAM);
+      controls.target.copy(defaultTarget);
+      camera.near = Math.max(0.01, dist/100);
+      camera.far = dist * 20;
+      camera.updateProjectionMatrix();
+      controls.minDistance = maxDim * 0.35;
+      controls.maxDistance = maxDim * 8;
+      controls.update();
+    }
+
+    mixer = new THREE.AnimationMixer(model);
+    if(gltf.animations && gltf.animations.length){
+      duration = 0;
+      for(const clip of gltf.animations){
+        const a = mixer.clipAction(clip);
+        a.play();
+        actions.push(a);
+        duration = Math.max(duration, clip.duration || 0);
+      }
+      if(duration <= 0) duration = 19;
+    }
+    scrub.max = String(duration);
+    setPlay(true);
+    loading.classList.add('hidden');
+  }, function(e){
+    console.error(e);
+    loading.classList.add('hidden');
+    errBox.style.display='flex';
+    errBox.textContent='Could not load the embedded 3D model. Details: '+(e && e.message ? e.message : e);
+  });
+  } catch(e) {
+    console.error(e);
+    loading.classList.add('hidden');
+    errBox.style.display='flex';
+    errBox.textContent='Could not load the embedded 3D model. Details: '+(e && e.message ? e.message : e);
+  }
+
+  function togglePlay(){
+    if(!actions.length) return;
+    if(paused && mixer && mixer.time >= duration-0.05) setTime(0);
+    setPlay(!paused);
+  }
+  function showAssembled(){
+    setTime(1.0); setPlay(true); setView(DEFAULT_CAM.clone(), defaultTarget.clone());
+  }
+  function showExploded(){
+    setTime(11.75); setPlay(true);
+    setView(new THREE.Vector3(defaultTarget.x + 2.25, defaultTarget.y + 0.84, defaultTarget.z + 2.90), defaultTarget.clone());
+  }
+  function toggleDims(){
+    dimsMode = dimsMode === 'auto' ? 'on' : (dimsMode === 'on' ? 'off' : 'auto');
+    const b = document.getElementById('btnDims');
+    b.textContent = 'Dimensions: ' + dimsMode;
+    b.classList.toggle('active', dimsMode !== 'auto');
+  }
+  function togglePan(){
+    const panOn = controls.mouseButtons.LEFT === THREE.MOUSE.PAN;
+    const b = document.getElementById('btnPan');
+    if(panOn){
+      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      b.textContent = 'Pan: off';
+      b.classList.remove('active');
+      renderer.domElement.style.cursor = '';
+    } else {
+      controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+      b.textContent = 'Pan: on';
+      b.classList.add('active');
+      renderer.domElement.style.cursor = 'grab';
+    }
+  }
+
+  btnPlay.onclick = togglePlay;
+  document.getElementById('btnAssembled').onclick = showAssembled;
+  document.getElementById('btnExploded').onclick = showExploded;
+  document.getElementById('btnView').onclick = function(){ setView(DEFAULT_CAM.clone(), defaultTarget.clone()); };
+  document.getElementById('btnDims').onclick = toggleDims;
+  document.getElementById('btnPan').onclick = togglePan;
+
+  window.addEventListener('keydown', function(e){
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    if(tag === 'input' || tag === 'select' || tag === 'textarea' || e.target.isContentEditable) return;
+    if(e.code === 'Space'){ e.preventDefault(); togglePlay(); }
+    else if(e.key === 'a' || e.key === 'A'){ showAssembled(); }
+    else if(e.key === 'e' || e.key === 'E'){ showExploded(); }
+    else if(e.key === 'd' || e.key === 'D'){ toggleDims(); }
+    else if(e.key === 'p' || e.key === 'P'){ togglePan(); }
+  });
+  speed.addEventListener('input', function(){ if(mixer) mixer.timeScale = parseFloat(this.value); });
+  speed.addEventListener('change', function(){ if(mixer) mixer.timeScale = parseFloat(this.value); });
+  scrub.addEventListener('input', function(){ setTime(parseFloat(this.value)); setPlay(true); });
+  scrub.addEventListener('change', function(){ setTime(parseFloat(this.value)); });
+
+  window.addEventListener('resize', function(){
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const clock = new THREE.Clock();
+  function animate(){
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    if(mixer && !paused) mixer.update(dt);
+
+    const t = mixer ? mixer.time : 0;
+    const op = labelOpacity(t);
+    const W = window.innerWidth, H = window.innerHeight;
+    for(const d of labelEls){
+      if(op < 0.01){ d.el.style.opacity = '0'; continue; }
+      proj.copy(d.pos).project(camera);
+      if(proj.z < -1 || proj.z > 1){ d.el.style.opacity='0'; continue; }
+      const x = (proj.x*0.5+0.5)*W + d.ox;
+      const y = (-proj.y*0.5+0.5)*H + d.oy;
+      d.el.style.left = x.toFixed(1)+'px';
+      d.el.style.top = y.toFixed(1)+'px';
+      d.el.style.opacity = String(op);
+    }
+    scrub.value = String(t);
+    timeEl.textContent = t.toFixed(1)+'s / '+duration.toFixed(1)+'s';
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+</script>
+</body>
+</html>
